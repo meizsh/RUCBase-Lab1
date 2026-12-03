@@ -79,5 +79,8 @@ public:
 private:
     bool find_victim_page(frame_id_t* frame_id);
 
+    /** @brief 持有 latch_ 时写回整页，成功后清除脏标记。 */
+    void write_back(Page& page);
+
     void update_page(Page* page, PageId new_page_id, frame_id_t new_frame_id);
 };
