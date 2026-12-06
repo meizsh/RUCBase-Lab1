@@ -130,6 +130,8 @@ public:
     RmPageHandle fetch_page_handle(int page_no) const;
 
 private:
+    void check_page_no(int page_no) const;
+    RmPageGuard fetch_record_page(const Rid& rid) const;
     RmPageHandle create_page_handle();
 
     void release_page_handle(RmPageHandle& page_handle);
