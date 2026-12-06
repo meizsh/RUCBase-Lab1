@@ -12,6 +12,9 @@ class RmScan : public RecScan {
     const RmFileHandle* file_handle_;
     Rid rid_{.page_no = INVALID_PAGE_ID, .slot_no = -1};
 
+    /// @brief 从当前槽位之后寻找下一条记录，找不到则标记扫描结束。
+    void advance_to_next_record();
+
 public:
     explicit RmScan(const RmFileHandle* file_handle);
 
