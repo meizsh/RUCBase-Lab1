@@ -11,17 +11,19 @@
  */
 RmScan::RmScan(const RmFileHandle* file_handle)
     : file_handle_(file_handle), rid_{.page_no = RM_FIRST_RECORD_PAGE, .slot_no = -1} {
-    next();
+    advance_to_next_record();
 }
 
 /**
  * @brief 找到文件中下一个存放了记录的位置
  */
 void RmScan::next() {
-    if (is_end()) {
-        return;
+    if (!is_end()) {
+        advance_to_next_record();
     }
+}
 
+void RmScan::advance_to_next_record() {
     const auto& file_hdr = file_handle_->file_hdr_;
     int previous_slot = rid_.slot_no;
     for (int page_no = rid_.page_no; page_no < file_hdr.num_pages; ++page_no) {
