@@ -141,11 +141,8 @@ void DiskManager::create_file(const std::string& path) {
  * @param {string} &path 文件所在路径
  */
 void DiskManager::destroy_file(const std::string& path) {
-    if (!is_file(path)) {
-        throw FileNotFoundError(path);
-    }
-
-    if (path2fd_.contains(path)) {
+    std::scoped_lock lock(files_mutex_);
+    if (open_by_id_.contains(file_id(path))) {
         throw FileNotClosedError(path);
     }
 
@@ -160,11 +157,24 @@ void DiskManager::destroy_file(const std::string& path) {
  * @param {string} &path 文件所在路径
  */
 int DiskManager::open_file(const std::string& path) {
-    if (!is_file(path)) {
+    return open_or_lookup(path, false);
+}
+
+DiskManager::FileId DiskManager::file_id(const std::string& path) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
         throw FileNotFoundError(path);
     }
+    return {st.st_dev, st.st_ino};
+}
 
-    if (path2fd_.contains(path)) {
+int DiskManager::open_or_lookup(const std::string& path, bool reuse) {
+    std::scoped_lock lock(files_mutex_);
+    auto existing = open_by_id_.find(file_id(path));
+    if (existing != open_by_id_.end()) {
+        if (reuse) {
+            return existing->second;
+        }
         throw FileNotClosedError(path);
     }
 
@@ -179,8 +189,34 @@ int DiskManager::open_file(const std::string& path) {
         throw InternalError("File descriptor exceeds MAX_FD");
     }
 
-    path2fd_[path] = fd;
-    fd2path_[fd] = path;
+    // 路径可被重命名或替换，登记实际打开的描述符所指向的文件。
+    struct stat st;
+    try {
+        if (fstat(fd, &st) != 0) {
+            throw UnixError();
+        }
+        if (!S_ISREG(st.st_mode)) {
+            throw FileNotFoundError(path);
+        }
+        const FileId id{st.st_dev, st.st_ino};
+        auto [entry, inserted] = open_by_id_.emplace(id, fd);
+        if (!inserted) {
+            if (reuse) {
+                close(fd);
+                return entry->second;
+            }
+            throw FileNotClosedError(path);
+        }
+        try {
+            open_by_fd_.emplace(fd, OpenFile{id, path});
+        } catch (...) {
+            open_by_id_.erase(entry);
+            throw;
+        }
+    } catch (...) {
+        close(fd);
+        throw;
+    }
     fd2pageno_[fd] = 0;
 
     return fd;
@@ -191,18 +227,18 @@ int DiskManager::open_file(const std::string& path) {
  * @param {int} fd 打开的文件的文件句柄
  */
 void DiskManager::close_file(int fd) {
-    if (!fd2path_.contains(fd)) {
+    std::scoped_lock lock(files_mutex_);
+    auto entry = open_by_fd_.find(fd);
+    if (entry == open_by_fd_.end()) {
         throw FileNotOpenError(fd);
     }
-
-    std::string path = fd2path_.at(fd);
 
     if (close(fd) == -1) {
         throw UnixError();
     }
 
-    path2fd_.erase(path);
-    fd2path_.erase(fd);
+    open_by_id_.erase(entry->second.id);
+    open_by_fd_.erase(entry);
     fd2pageno_[fd] = 0;
 
     if (log_fd_ == fd) {
@@ -239,11 +275,12 @@ int64_t DiskManager::get_file_size(int fd) {
  * @param {int} fd 文件句柄
  */
 std::string DiskManager::get_file_name(int fd) {
-    // C++20：unordered_map::contains 判断键是否存在，等价于 count(fd)!=0 / find!=end。
-    if (!fd2path_.contains(fd)) {
+    std::scoped_lock lock(files_mutex_);
+    auto entry = open_by_fd_.find(fd);
+    if (entry == open_by_fd_.end()) {
         throw FileNotOpenError(fd);
     }
-    return fd2path_[fd];
+    return entry->second.name;
 }
 
 /**
@@ -252,10 +289,7 @@ std::string DiskManager::get_file_name(int fd) {
  * @param {string} &file_name 文件名
  */
 int DiskManager::get_file_fd(const std::string& file_name) {
-    if (!path2fd_.contains(file_name)) {
-        return open_file(file_name);
-    }
-    return path2fd_[file_name];
+    return open_or_lookup(file_name, true);
 }
 
 /**

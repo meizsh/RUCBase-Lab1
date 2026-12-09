@@ -5,8 +5,12 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
+#include <mutex>
 #include <string>
+#include <sys/types.h>
 #include <unordered_map>
+#include <utility>
 
 #include "common/config.h"
 
@@ -81,9 +85,16 @@ public:
     static constexpr int MAX_FD = 8192;
 
 private:
-    // 文件打开列表，用于记录文件是否被打开
-    std::unordered_map<std::string, int> path2fd_;  //<Page文件磁盘路径,Page fd>哈希表
-    std::unordered_map<int, std::string> fd2path_;  //<Page fd,Page文件磁盘路径>哈希表
+    using FileId = std::pair<dev_t, ino_t>;
+    struct OpenFile {
+        FileId id;
+        std::string name;  // 保留调用方最初传入的路径供诊断使用。
+    };
+    static FileId file_id(const std::string& path);
+    int open_or_lookup(const std::string& path, bool reuse);
+    std::mutex files_mutex_;
+    std::map<FileId, int> open_by_id_;
+    std::unordered_map<int, OpenFile> open_by_fd_;
 
     // WAL日志文件的文件句柄，默认为-1，代表未打开日志文件
     int log_fd_ = -1;

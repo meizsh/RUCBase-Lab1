@@ -45,6 +45,7 @@ function(rucbase_add_gtest target_name source dependency)
 endfunction()
 
 rucbase_add_gtest(lab1_disk_manager_test storage/disk_manager_test.cpp rucbase::core unit lab1)
+target_sources(lab1_disk_manager_test PRIVATE storage/disk_file_identity_test.cpp)
 rucbase_add_gtest(lab1_lru_replacer_test storage/lru_replacer_test.cpp rucbase::core unit lab1)
 rucbase_add_gtest(lab1_buffer_pool_manager_test storage/buffer_pool_manager_test.cpp rucbase::core unit lab1)
 rucbase_add_gtest(lab1_page_guard_test storage/page_guard_test.cpp rucbase::core unit lab1)
